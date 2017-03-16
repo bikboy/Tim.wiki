@@ -1,0 +1,45 @@
+Im working with AWS everyday and from time to time i need to connect to particular instance using ssh. Sometimes I need to connect not to only one instance, but to group of instances from same ASG( which tagged with same Name tag). "Old school" algorithm to do so:
+1. go to AWS GUI
+2. open EC2 service
+3. in filter put name of desired instances
+4. click on each instance and copy hostname
+5. open Iterm and connect to this instance using
+    "ssh -i .ssh/key.pem <hostname>"
+6. repeat 4-5 for every instance in different Iterm pane or tab
+
+But we can automate whole process by using aws cli and osascript tools. First of all we can get all hostnames with same name by using "aws ec2" command (also we will need jq tool for json parsing):
+ aws ec2 describe-instances --region $region --filters "Name=tag:Name , Values=$name" | jq -r '.Reservations[].Instances[].NetworkInterfaces[].Association[]' | grep ec2
+And after that we automatically open every hostname in separate Iterm pane with "osascript" command:
+osascript -e 'tell application "iTerm" to activate'
+
+Here full script:
+
+    #!/bin/bash
+    #region = $1
+    region=eu-west-1
+    key=ziipr-prod.pem
+    name=$1
+    osascript -e 'tell application "iTerm" to activate'## -e 'tell application "System Events" to tell process "iTerm" to keystroke "t" using command down'
+    hostnames=`aws ec2 describe-instances --region $region --filters "Name=tag:Name , Values=$name" | jq -r '.Reservations[].Instances[].NetworkInterfaces[].Association[]' | grep ec2`
+    count=0
+    for i in $hostnames;do
+        count=$(( $count + 1 ))
+        if [ $count == 2 ] || [ $count == 4 ] || [ $count == 6 ]; then
+          osascript -e 'tell application "iTerm" to activate' -e 'tell application "System Events" to tell process "iTerm" to keystroke "ssh -i .ssh/'"$key"'  '"$i"'"'  -e 'tell application "System Events" to tell process "iTerm" to key code 52' -e 'tell application "System Events" to tell process "iTerm" to keystroke "d" using {shift down,command down}'
+        #       if [ $count == 2 ]; then
+        #                       osascript -e 'tell application "System Events" to tell process "iTerm" to keystroke "[" using command down' -e 'tell application "System Events" to tell process "iTerm" to keystroke "d" using {shift down,command down}'
+        #       fi
+        else
+          if [ $count == 1 ] || [ $count == 3 ] || [ $count == 5 ] || [ $count == 7 ]; then
+            osascript -e 'tell application "System Events" to tell process "iTerm" to keystroke "ssh -i .ssh/ziipr-prod.pem '"$i"'"'  -e 'tell application "System Events" to tell process "iTerm" to key code 52' -e 'tell application "System Events" to tell process "iTerm" to keystroke "d" using command down'
+          fi
+        fi
+    done
+    osascript -e 'tell application "iTerm" to activate' -e 'tell application "System Events" to tell process "iTerm" to keystroke "exit"' -e 'tell application "System Events" to tell process "iTerm" to key code 52'
+
+And for using this script just put first arg is the instance name tag, like:
+
+    ./con.sh prod-cli
+
+
+
